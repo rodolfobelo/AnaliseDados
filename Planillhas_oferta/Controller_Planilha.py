@@ -121,9 +121,27 @@ class Controller_Planilha:
 
                 for coluna_excel, coluna_sql in self.COLUNAS_OFERTA.items():
 
-                    ofertas[coluna_sql] = normalizar_codigo(
-                        linha[coluna_excel]
-                    )
+                    valor = linha[coluna_excel]
+                
+                    try:
+                
+                        ofertas[coluna_sql] = normalizar_codigo(valor)
+                
+                    except ValueError as erro:
+                
+                        # Identificar a linha original no Excel
+                        linha_excel = indice + 2
+                
+                        raise ValueError(
+                            f"\nDADO FORA DO PADRÃO!"
+                            f"\nArquivo: {linha['NOME_ARQUIVO']}"
+                            f"\nLinha do Excel: {linha_excel}"
+                            f"\nRA: {ra}"
+                            f"\nColuna: {coluna_excel}"
+                            f"\nCampo SQL: {coluna_sql}"
+                            f"\nValor encontrado: {valor}"
+                            f"\nMotivo: {erro}"
+                        )
 
                 registros.append({
                     "RA": ra,
