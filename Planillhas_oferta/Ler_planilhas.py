@@ -51,7 +51,8 @@ class Ler_planilhas:
 
                 df = pd.read_excel(
                     arquivo,
-                    engine="openpyxl"
+                    engine="openpyxl",
+                    dtype={"RA": str}
                 )
 
                 if df.empty:
