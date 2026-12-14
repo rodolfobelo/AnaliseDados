@@ -16,11 +16,15 @@ class Controller_Planilha:
         "EAD - CÓDIGO": "EAD"
     }
 
-    def inserir_planilha(self, df):
+    def inserir_planilha(self, df, simular=True):
 
         if df is None or df.empty:
             print("Nenhum registro disponível para importação.")
             return False
+
+        # ==========================================
+        # 1. VALIDAR ESTRUTURA DO DATAFRAME
+        # ==========================================
 
         colunas_obrigatorias = [
             "RA",
@@ -46,6 +50,10 @@ class Controller_Planilha:
         if extras:
             print(f"Colunas não esperadas: {extras}")
             return False
+
+        # ==========================================
+        # 2. FUNÇÕES DE NORMALIZAÇÃO
+        # ==========================================
 
         def normalizar_ra(valor):
 
@@ -75,7 +83,10 @@ class Controller_Planilha:
                     f"Código de oferta inválido: {valor}"
                 )
 
-        # Preparar registros
+        # ==========================================
+        # 3. PREPARAR REGISTROS
+        # ==========================================
+
         registros = []
 
         try:
@@ -84,11 +95,26 @@ class Controller_Planilha:
 
                 ra = normalizar_ra(linha["RA"])
 
-                periodo = str(linha["PERIODO_LETIVO"]).strip()
+                valor_periodo = linha["PERIODO_LETIVO"]
 
-                if not periodo:
+                if (
+                    pd.isna(valor_periodo)
+                    or str(valor_periodo).strip() == ""
+                ):
                     raise ValueError(
                         f"Período letivo ausente na linha {indice}."
+                    )
+
+                periodo = str(valor_periodo).strip()
+
+                valor_arquivo = linha["NOME_ARQUIVO"]
+
+                if (
+                    pd.isna(valor_arquivo)
+                    or str(valor_arquivo).strip() == ""
+                ):
+                    raise ValueError(
+                        f"Nome do arquivo ausente na linha {indice}."
                     )
 
                 ofertas = {}
@@ -102,19 +128,41 @@ class Controller_Planilha:
                 registros.append({
                     "RA": ra,
                     "PERIODO": periodo,
-                    "NOME_PLANILHA": str(linha["NOME_ARQUIVO"]).strip(),
+                    "NOME_PLANILHA": str(valor_arquivo).strip(),
                     "OFERTAS": ofertas
                 })
 
         except Exception as erro:
 
-            print(f"Erro na preparação dos dados: {erro}")
+            print(f"\nErro na preparação dos dados: {erro}")
             return False
+
+        # ==========================================
+        # 4. VALIDAR PERÍODO DO LOTE
+        # ==========================================
+
+        periodos = list({
+            registro["PERIODO"]
+            for registro in registros
+        })
+
+        if len(periodos) != 1:
+            print("\nERRO: O lote contém mais de um período letivo.")
+            return False
+
+        periodo_atual = periodos[0]
+
+        print(f"\nPeríodo letivo: {periodo_atual}")
+
+        # ==========================================
+        # 5. CONECTAR AO SQL SERVER
+        # ==========================================
 
         servidor = Conexao_Banco()
         conexao = servidor.conectar()
 
         if conexao is None:
+            print("\nNão foi possível conectar ao SQL Server.")
             return False
 
         cursor = None
@@ -123,7 +171,10 @@ class Controller_Planilha:
 
             cursor = conexao.cursor()
 
-            # Consultar ofertas existentes no período
+            # ==========================================
+            # 6. CONSULTAR OFERTAS EXISTENTES
+            # ==========================================
+
             sql_consulta = """
                 SELECT
                     RA,
@@ -139,21 +190,8 @@ class Controller_Planilha:
                 WHERE PERIODO_LETIVO = ?
             """
 
-            periodos = list({
-                registro["PERIODO"]
-                for registro in registros
-            })
-
-            if len(periodos) != 1:
-                raise ValueError(
-                    "O lote contém mais de um período letivo."
-                )
-
-            periodo_atual = periodos[0]
-
             cursor.execute(sql_consulta, periodo_atual)
 
-            # Montar conjunto de ofertas já existentes
             ofertas_existentes = set()
 
             for linha in cursor.fetchall():
@@ -170,11 +208,15 @@ class Controller_Planilha:
 
             print("\nConsulta de ofertas existentes concluída.")
 
-            # Preparar somente registros com ofertas novas
+            # ==========================================
+            # 7. IDENTIFICAR DUPLICIDADES
+            # ==========================================
+
             novos_registros = []
 
             total_ofertas = 0
             ofertas_duplicadas = 0
+            exemplos_duplicidades = []
 
             for registro in registros:
 
@@ -197,17 +239,33 @@ class Controller_Planilha:
                     if chave in ofertas_existentes:
 
                         novas_ofertas[coluna_sql] = None
+
                         ofertas_duplicadas += 1
+
+                        if len(exemplos_duplicidades) < 20:
+
+                            exemplos_duplicidades.append(
+                                {
+                                    "RA": ra,
+                                    "OFERTA": codigo,
+                                    "COLUNA": coluna_sql,
+                                    "ARQUIVO": registro["NOME_PLANILHA"]
+                                }
+                            )
 
                     else:
 
                         novas_ofertas[coluna_sql] = codigo
 
+                        # Evita duplicidade também entre planilhas
+                        # e dentro do próprio lote.
                         ofertas_existentes.add(chave)
 
                         possui_oferta_nova = True
 
-                # Inserir somente se existir oferta nova
+                # Somente incluir registros que possuam
+                # pelo menos uma oferta nova.
+
                 if possui_oferta_nova:
 
                     novos_registros.append((
@@ -226,8 +284,35 @@ class Controller_Planilha:
 
                     ))
 
-            # Executar INSERT somente se houver registros novos
-            if novos_registros:
+            # ==========================================
+            # 8. EXIBIR EXEMPLOS DE DUPLICIDADES
+            # ==========================================
+
+            if exemplos_duplicidades:
+
+                print("\nEXEMPLOS DE OFERTAS DUPLICADAS")
+                print("--------------------------------------")
+
+                for exemplo in exemplos_duplicidades:
+
+                    print(
+                        f"RA: {exemplo['RA']} | "
+                        f"Oferta: {exemplo['OFERTA']} | "
+                        f"Coluna: {exemplo['COLUNA']} | "
+                        f"Arquivo: {exemplo['ARQUIVO']}"
+                    )
+
+                if ofertas_duplicadas > 20:
+                    print(
+                        f"... e outras "
+                        f"{ofertas_duplicadas - 20} duplicidades."
+                    )
+
+            # ==========================================
+            # 9. INSERIR REGISTROS
+            # ==========================================
+
+            if novos_registros and not simular:
 
                 sql_insert = """
                     INSERT INTO dbo.Z_MATRICULAS_OFERTA
@@ -247,15 +332,32 @@ class Controller_Planilha:
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """
 
-                cursor.fast_executemany = True
-
                 cursor.executemany(
                     sql_insert,
                     novos_registros
                 )
 
-            # Confirmar transação
-            conexao.commit()
+            # ==========================================
+            # 10. CONFIRMAR OU SIMULAR
+            # ==========================================
+
+            if simular:
+
+                # Desfaz qualquer transação aberta.
+                # Nenhum INSERT foi executado.
+                conexao.rollback()
+
+                print("\nMODO DE SIMULAÇÃO: nenhum dado foi gravado.")
+
+            else:
+
+                conexao.commit()
+
+                print("\nTRANSAÇÃO SQL SERVER: COMMIT")
+
+            # ==========================================
+            # 11. RELATÓRIO FINAL
+            # ==========================================
 
             print("\n======================================")
             print("       RESUMO DA IMPORTAÇÃO")
@@ -264,10 +366,22 @@ class Controller_Planilha:
             print(f"Registros recebidos: {len(registros)}")
             print(f"Ofertas analisadas: {total_ofertas}")
             print(f"Ofertas duplicadas: {ofertas_duplicadas}")
-            print(f"Registros inseridos: {len(novos_registros)}")
+            print(f"Registros que seriam inseridos: {len(novos_registros)}")
 
             print("--------------------------------------")
-            print("TRANSAÇÃO SQL SERVER: COMMIT")
+
+            if simular:
+
+                print("MODO: SIMULAÇÃO")
+                print("INSERT executado: NÃO")
+                print("COMMIT executado: NÃO")
+
+            else:
+
+                print("MODO: IMPORTAÇÃO")
+                print("INSERT executado: SIM")
+                print("COMMIT executado: SIM")
+
             print("======================================")
 
             return True
@@ -276,7 +390,7 @@ class Controller_Planilha:
 
             conexao.rollback()
 
-            print("\nERRO DURANTE A IMPORTAÇÃO")
+            print("\nERRO DURANTE O PROCESSAMENTO")
             print(f"Detalhes: {erro}")
             print("TRANSAÇÃO SQL SERVER: ROLLBACK")
 
