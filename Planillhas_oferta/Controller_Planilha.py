@@ -5,50 +5,56 @@ from decimal import Decimal, InvalidOperation
 
 class Controller_Planilha:
 
+    COLUNAS_OFERTA = {
+        "SEGUNDA-FEIRA - CÓDIGO": "SEGUNDA",
+        "TERÇA-FEIRA - CÓDIGO": "TERCA",
+        "QUARTA-FEIRA - CÓDIGO": "QUARTA",
+        "QUINTA-FEIRA - CÓDIGO": "QUINTA",
+        "SEXTA-FEIRA - CÓDIGO": "SEXTA",
+        "PROJETO - CÓDIGO": "PROJETO",
+        "CÓDIGO ESTÁGIO": "ESTAGIO",
+        "EAD - CÓDIGO": "EAD"
+    }
+
     def inserir_planilha(self, df):
 
-        # Validar DataFrame
         if df is None or df.empty:
             print("Nenhum registro disponível para importação.")
             return False
 
-        # Colunas esperadas
         colunas_obrigatorias = [
             "RA",
-            "SEGUNDA-FEIRA - CÓDIGO",
-            "TERÇA-FEIRA - CÓDIGO",
-            "QUARTA-FEIRA - CÓDIGO",
-            "QUINTA-FEIRA - CÓDIGO",
-            "SEXTA-FEIRA - CÓDIGO",
-            "PROJETO - CÓDIGO",
-            "CÓDIGO ESTÁGIO",
-            "EAD - CÓDIGO",
+            *self.COLUNAS_OFERTA.keys(),
             "NOME_ARQUIVO",
             "PERIODO_LETIVO"
         ]
 
-        # Validar estrutura
-        colunas_faltantes = [
+        faltantes = [
             coluna for coluna in colunas_obrigatorias
             if coluna not in df.columns
         ]
 
-        if colunas_faltantes:
-            print(f"Colunas ausentes: {colunas_faltantes}")
+        if faltantes:
+            print(f"Colunas ausentes: {faltantes}")
             return False
 
-        # Validar colunas adicionais
-        colunas_extras = [
+        extras = [
             coluna for coluna in df.columns
             if coluna not in colunas_obrigatorias
         ]
 
-        if colunas_extras:
-            print(f"Colunas não esperadas: {colunas_extras}")
+        if extras:
+            print(f"Colunas não esperadas: {extras}")
             return False
 
-        # Preparar valores numéricos
-        def converter_inteiro(valor, coluna, indice):
+        def normalizar_ra(valor):
+
+            if pd.isna(valor) or str(valor).strip() == "":
+                raise ValueError("Registro encontrado sem RA.")
+
+            return str(valor).strip()
+
+        def normalizar_codigo(valor):
 
             if pd.isna(valor) or str(valor).strip() == "":
                 return None
@@ -56,15 +62,17 @@ class Controller_Planilha:
             try:
                 numero = Decimal(str(valor).strip())
 
+                if not numero.is_finite():
+                    raise ValueError("Código não é um número válido.")
+
                 if numero != numero.to_integral_value():
-                    raise ValueError("Valor não é um número inteiro.")
+                    raise ValueError("Código precisa ser inteiro.")
 
                 return int(numero)
 
             except (InvalidOperation, ValueError):
                 raise ValueError(
-                    f"Valor inválido na coluna {coluna}, "
-                    f"registro {indice}: {valor}"
+                    f"Código de oferta inválido: {valor}"
                 )
 
         # Preparar registros
@@ -74,94 +82,39 @@ class Controller_Planilha:
 
             for indice, linha in df.iterrows():
 
-                registros.append((
+                ra = normalizar_ra(linha["RA"])
 
-                    str(linha["RA"]).strip()
-                    if pd.notna(linha["RA"]) else None,
+                periodo = str(linha["PERIODO_LETIVO"]).strip()
 
-                    converter_inteiro(
-                        linha["SEGUNDA-FEIRA - CÓDIGO"],
-                        "SEGUNDA-FEIRA",
-                        indice
-                    ),
+                if not periodo:
+                    raise ValueError(
+                        f"Período letivo ausente na linha {indice}."
+                    )
 
-                    converter_inteiro(
-                        linha["TERÇA-FEIRA - CÓDIGO"],
-                        "TERÇA-FEIRA",
-                        indice
-                    ),
+                ofertas = {}
 
-                    converter_inteiro(
-                        linha["QUARTA-FEIRA - CÓDIGO"],
-                        "QUARTA-FEIRA",
-                        indice
-                    ),
+                for coluna_excel, coluna_sql in self.COLUNAS_OFERTA.items():
 
-                    converter_inteiro(
-                        linha["QUINTA-FEIRA - CÓDIGO"],
-                        "QUINTA-FEIRA",
-                        indice
-                    ),
+                    ofertas[coluna_sql] = normalizar_codigo(
+                        linha[coluna_excel]
+                    )
 
-                    converter_inteiro(
-                        linha["SEXTA-FEIRA - CÓDIGO"],
-                        "SEXTA-FEIRA",
-                        indice
-                    ),
-
-                    converter_inteiro(
-                        linha["PROJETO - CÓDIGO"],
-                        "PROJETO",
-                        indice
-                    ),
-
-                    converter_inteiro(
-                        linha["CÓDIGO ESTÁGIO"],
-                        "ESTÁGIO",
-                        indice
-                    ),
-
-                    converter_inteiro(
-                        linha["EAD - CÓDIGO"],
-                        "EAD",
-                        indice
-                    ),
-
-                    str(linha["NOME_ARQUIVO"]).strip(),
-
-                    str(linha["PERIODO_LETIVO"]).strip()
-
-                ))
+                registros.append({
+                    "RA": ra,
+                    "PERIODO": periodo,
+                    "NOME_PLANILHA": str(linha["NOME_ARQUIVO"]).strip(),
+                    "OFERTAS": ofertas
+                })
 
         except Exception as erro:
 
-            print(f"Erro na preparação dos registros: {erro}")
+            print(f"Erro na preparação dos dados: {erro}")
             return False
 
-        # SQL INSERT
-        sql = """
-            INSERT INTO dbo.Z_MATRICULAS_OFERTA
-            (
-                RA,
-                SEGUNDA,
-                TERCA,
-                QUARTA,
-                QUINTA,
-                SEXTA,
-                PROJETO,
-                ESTAGIO,
-                EAD,
-                NOME_PLANILHA,
-                PERIODO_LETIVO
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """
-
-        banco = Conexao_Banco()
-        conexao = banco.conectar()
+        servidor = Conexao_Banco()
+        conexao = servidor.conectar()
 
         if conexao is None:
-            print("Não foi possível conectar ao SQL Server.")
             return False
 
         cursor = None
@@ -170,12 +123,152 @@ class Controller_Planilha:
 
             cursor = conexao.cursor()
 
-            cursor.executemany(sql, registros)
+            # Consultar ofertas existentes no período
+            sql_consulta = """
+                SELECT
+                    RA,
+                    SEGUNDA,
+                    TERCA,
+                    QUARTA,
+                    QUINTA,
+                    SEXTA,
+                    PROJETO,
+                    ESTAGIO,
+                    EAD
+                FROM dbo.Z_MATRICULAS_OFERTA
+                WHERE PERIODO_LETIVO = ?
+            """
 
+            periodos = list({
+                registro["PERIODO"]
+                for registro in registros
+            })
+
+            if len(periodos) != 1:
+                raise ValueError(
+                    "O lote contém mais de um período letivo."
+                )
+
+            periodo_atual = periodos[0]
+
+            cursor.execute(sql_consulta, periodo_atual)
+
+            # Montar conjunto de ofertas já existentes
+            ofertas_existentes = set()
+
+            for linha in cursor.fetchall():
+
+                ra_existente = str(linha[0]).strip()
+
+                for codigo in linha[1:]:
+
+                    if codigo is not None:
+
+                        ofertas_existentes.add(
+                            (ra_existente, int(codigo))
+                        )
+
+            print("\nConsulta de ofertas existentes concluída.")
+
+            # Preparar somente registros com ofertas novas
+            novos_registros = []
+
+            total_ofertas = 0
+            ofertas_duplicadas = 0
+
+            for registro in registros:
+
+                ra = registro["RA"]
+                ofertas = registro["OFERTAS"]
+
+                novas_ofertas = {}
+                possui_oferta_nova = False
+
+                for coluna_sql, codigo in ofertas.items():
+
+                    if codigo is None:
+                        novas_ofertas[coluna_sql] = None
+                        continue
+
+                    total_ofertas += 1
+
+                    chave = (ra, codigo)
+
+                    if chave in ofertas_existentes:
+
+                        novas_ofertas[coluna_sql] = None
+                        ofertas_duplicadas += 1
+
+                    else:
+
+                        novas_ofertas[coluna_sql] = codigo
+
+                        ofertas_existentes.add(chave)
+
+                        possui_oferta_nova = True
+
+                # Inserir somente se existir oferta nova
+                if possui_oferta_nova:
+
+                    novos_registros.append((
+
+                        ra,
+                        novas_ofertas["SEGUNDA"],
+                        novas_ofertas["TERCA"],
+                        novas_ofertas["QUARTA"],
+                        novas_ofertas["QUINTA"],
+                        novas_ofertas["SEXTA"],
+                        novas_ofertas["PROJETO"],
+                        novas_ofertas["ESTAGIO"],
+                        novas_ofertas["EAD"],
+                        registro["NOME_PLANILHA"],
+                        registro["PERIODO"]
+
+                    ))
+
+            # Executar INSERT somente se houver registros novos
+            if novos_registros:
+
+                sql_insert = """
+                    INSERT INTO dbo.Z_MATRICULAS_OFERTA
+                    (
+                        RA,
+                        SEGUNDA,
+                        TERCA,
+                        QUARTA,
+                        QUINTA,
+                        SEXTA,
+                        PROJETO,
+                        ESTAGIO,
+                        EAD,
+                        NOME_PLANILHA,
+                        PERIODO_LETIVO
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """
+
+                cursor.fast_executemany = True
+
+                cursor.executemany(
+                    sql_insert,
+                    novos_registros
+                )
+
+            # Confirmar transação
             conexao.commit()
 
-            print("\nImportação concluída com sucesso!")
-            print(f"Total de registros inseridos: {len(registros)}")
+            print("\n======================================")
+            print("       RESUMO DA IMPORTAÇÃO")
+            print("======================================")
+
+            print(f"Registros recebidos: {len(registros)}")
+            print(f"Ofertas analisadas: {total_ofertas}")
+            print(f"Ofertas duplicadas: {ofertas_duplicadas}")
+            print(f"Registros inseridos: {len(novos_registros)}")
+
+            print("--------------------------------------")
+            print("TRANSAÇÃO SQL SERVER: COMMIT")
+            print("======================================")
 
             return True
 
@@ -183,9 +276,9 @@ class Controller_Planilha:
 
             conexao.rollback()
 
-            print("\nErro durante a inserção dos dados.")
+            print("\nERRO DURANTE A IMPORTAÇÃO")
             print(f"Detalhes: {erro}")
-            print("Transação desfeita (ROLLBACK).")
+            print("TRANSAÇÃO SQL SERVER: ROLLBACK")
 
             return False
 
