@@ -61,6 +61,9 @@ class Ler_planilhas:
                 # Identificação do arquivo
                 df["NOME_ARQUIVO"] = arquivo.name
 
+                # Identificação da linha original no Excel
+                df["LINHA_EXCEL"] = range(2, len(df) + 2)
+
                 # Período letivo
                 df["PERIODO_LETIVO"] = self.periodo_letivo
 

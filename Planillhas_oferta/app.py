@@ -8,7 +8,7 @@ def main():
     # CONFIGURAÇÃO DE EXECUÇÃO
     # ==========================================
 
-    SIMULAR = True
+    SIMULAR = False
 
     print("\n======================================")
     print("   IMPORTAÇÃO DE MATRÍCULAS")
