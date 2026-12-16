@@ -1,4 +1,5 @@
 from Conexao import Conexao_Banco
+from pathlib import Path
 import pandas as pd
 from decimal import Decimal, InvalidOperation
 
@@ -16,20 +17,29 @@ class Controller_Planilha:
         "EAD - CÓDIGO": "EAD"
     }
 
+    COLUNAS_ADICIONAIS_PERMITIDAS = [
+        "PROJECAO_PERIODO_20271"
+    ]
+
+    # ==========================================
+    # MÉTODO PRINCIPAL
+    # ==========================================
+
     def inserir_planilha(self, df, simular=True):
 
         if df is None or df.empty:
-            print("Nenhum registro disponível para importação.")
+            print("Nenhum registro disponível.")
             return False
 
         # ==========================================
-        # 1. VALIDAR ESTRUTURA DO DATAFRAME
+        # 1. VALIDAR ESTRUTURA
         # ==========================================
 
         colunas_obrigatorias = [
             "RA",
             *self.COLUNAS_OFERTA.keys(),
             "NOME_ARQUIVO",
+            "LINHA_EXCEL",
             "PERIODO_LETIVO"
         ]
 
@@ -39,28 +49,41 @@ class Controller_Planilha:
         ]
 
         if faltantes:
-            print(f"Colunas ausentes: {faltantes}")
+            print(f"Colunas obrigatórias ausentes: {faltantes}")
             return False
 
         extras = [
             coluna for coluna in df.columns
             if coluna not in colunas_obrigatorias
+            and coluna not in self.COLUNAS_ADICIONAIS_PERMITIDAS
         ]
 
         if extras:
             print(f"Colunas não esperadas: {extras}")
             return False
 
+        df = df.drop(
+            columns=self.COLUNAS_ADICIONAIS_PERMITIDAS,
+            errors="ignore"
+        )
+
         # ==========================================
-        # 2. FUNÇÕES DE NORMALIZAÇÃO
+        # 2. NORMALIZAR RA
         # ==========================================
 
-        def normalizar_ra(valor):
+        def normalizar_ra(valor, arquivo, linha_excel):
 
             if pd.isna(valor) or str(valor).strip() == "":
-                raise ValueError("Registro encontrado sem RA.")
+                raise ValueError(
+                    f"RA ausente | Arquivo: {arquivo} "
+                    f"| Linha: {linha_excel}"
+                )
 
             return str(valor).strip()
+
+        # ==========================================
+        # 3. NORMALIZAR CÓDIGOS
+        # ==========================================
 
         def normalizar_codigo(valor):
 
@@ -71,7 +94,7 @@ class Controller_Planilha:
                 numero = Decimal(str(valor).strip())
 
                 if not numero.is_finite():
-                    raise ValueError("Código não é um número válido.")
+                    raise ValueError("Código não numérico.")
 
                 if numero != numero.to_integral_value():
                     raise ValueError("Código precisa ser inteiro.")
@@ -84,16 +107,28 @@ class Controller_Planilha:
                 )
 
         # ==========================================
-        # 3. PREPARAR REGISTROS
+        # 4. PREPARAR REGISTROS
         # ==========================================
 
         registros = []
 
         try:
 
-            for indice, linha in df.iterrows():
+            for _, linha in df.iterrows():
 
-                ra = normalizar_ra(linha["RA"])
+                arquivo = str(linha["NOME_ARQUIVO"]).strip()
+                linha_excel = linha["LINHA_EXCEL"]
+
+                if pd.isna(linha_excel):
+                    raise ValueError(
+                        f"Linha Excel não identificada: {arquivo}"
+                    )
+
+                ra = normalizar_ra(
+                    linha["RA"],
+                    arquivo,
+                    linha_excel
+                )
 
                 valor_periodo = linha["PERIODO_LETIVO"]
 
@@ -102,85 +137,69 @@ class Controller_Planilha:
                     or str(valor_periodo).strip() == ""
                 ):
                     raise ValueError(
-                        f"Período letivo ausente na linha {indice}."
+                        f"Período ausente | Arquivo: {arquivo} "
+                        f"| Linha: {linha_excel}"
                     )
 
                 periodo = str(valor_periodo).strip()
-
-                valor_arquivo = linha["NOME_ARQUIVO"]
-
-                if (
-                    pd.isna(valor_arquivo)
-                    or str(valor_arquivo).strip() == ""
-                ):
-                    raise ValueError(
-                        f"Nome do arquivo ausente na linha {indice}."
-                    )
 
                 ofertas = {}
 
                 for coluna_excel, coluna_sql in self.COLUNAS_OFERTA.items():
 
                     valor = linha[coluna_excel]
-                
+
                     try:
-                
                         ofertas[coluna_sql] = normalizar_codigo(valor)
-                
+
                     except ValueError as erro:
-                
-                        # Identificar a linha original no Excel
-                        linha_excel = indice + 2
-                
+
                         raise ValueError(
-                            f"\nDADO FORA DO PADRÃO!"
-                            f"\nArquivo: {linha['NOME_ARQUIVO']}"
-                            f"\nLinha do Excel: {linha_excel}"
+                            f"\nDADO FORA DO PADRÃO"
+                            f"\nArquivo: {arquivo}"
+                            f"\nLinha Excel: {linha_excel}"
                             f"\nRA: {ra}"
                             f"\nColuna: {coluna_excel}"
-                            f"\nCampo SQL: {coluna_sql}"
-                            f"\nValor encontrado: {valor}"
+                            f"\nValor: {valor}"
                             f"\nMotivo: {erro}"
                         )
 
                 registros.append({
                     "RA": ra,
                     "PERIODO": periodo,
-                    "NOME_PLANILHA": str(valor_arquivo).strip(),
+                    "ARQUIVO": arquivo,
+                    "LINHA_EXCEL": linha_excel,
                     "OFERTAS": ofertas
                 })
 
         except Exception as erro:
 
-            print(f"\nErro na preparação dos dados: {erro}")
+            print("\nERRO NA PREPARAÇÃO DOS DADOS")
+            print(erro)
             return False
 
         # ==========================================
-        # 4. VALIDAR PERÍODO DO LOTE
+        # 5. VALIDAR PERÍODO
         # ==========================================
 
-        periodos = list({
+        periodos = {
             registro["PERIODO"]
             for registro in registros
-        })
+        }
 
         if len(periodos) != 1:
-            print("\nERRO: O lote contém mais de um período letivo.")
+            print("O lote contém mais de um período letivo.")
             return False
 
-        periodo_atual = periodos[0]
-
-        print(f"\nPeríodo letivo: {periodo_atual}")
+        periodo_atual = next(iter(periodos))
 
         # ==========================================
-        # 5. CONECTAR AO SQL SERVER
+        # 6. CONECTAR AO SQL SERVER
         # ==========================================
 
-        servidor = Conexao_Banco()
-        conexao = servidor.conectar()
+        conexao = Conexao_Banco().conectar()
 
         if conexao is None:
-            print("\nNão foi possível conectar ao SQL Server.")
             return False
 
         cursor = None
@@ -190,7 +209,7 @@ class Controller_Planilha:
             cursor = conexao.cursor()
 
             # ==========================================
-            # 6. CONSULTAR OFERTAS EXISTENTES
+            # 7. CONSULTAR OFERTAS EXISTENTES
             # ==========================================
 
             sql_consulta = """
@@ -203,45 +222,71 @@ class Controller_Planilha:
                     SEXTA,
                     PROJETO,
                     ESTAGIO,
-                    EAD
+                    EAD,
+                    NOME_PLANILHA
                 FROM dbo.Z_MATRICULAS_OFERTA
                 WHERE PERIODO_LETIVO = ?
             """
 
             cursor.execute(sql_consulta, periodo_atual)
 
-            ofertas_existentes = set()
+            ofertas_encontradas = {}
 
             for linha in cursor.fetchall():
 
                 ra_existente = str(linha[0]).strip()
+                nome_arquivo = linha[9]
 
-                for codigo in linha[1:]:
+                for codigo in linha[1:9]:
 
                     if codigo is not None:
 
-                        ofertas_existentes.add(
-                            (ra_existente, int(codigo))
+                        chave = (
+                            ra_existente,
+                            int(codigo),
+                            periodo_atual
                         )
 
-            print("\nConsulta de ofertas existentes concluída.")
+                        ofertas_encontradas[chave] = {
+                            "ORIGEM": "SQL SERVER",
+                            "ARQUIVO": (
+                                str(nome_arquivo)
+                                if nome_arquivo is not None
+                                else "Não informado"
+                            ),
+                            "LINHA": "Não disponível"
+                        }
+
+            total_existentes_sql = len(ofertas_encontradas)
 
             # ==========================================
-            # 7. IDENTIFICAR DUPLICIDADES
+            # 8. ANALISAR DUPLICIDADES E NOVAS OFERTAS
             # ==========================================
 
             novos_registros = []
 
+            relatorio_insercoes = []
+            relatorio_duplicidades = []
+
             total_ofertas = 0
-            ofertas_duplicadas = 0
-            exemplos_duplicidades = []
+            duplicadas_sql = 0
+            duplicadas_lote = 0
+            total_ofertas_novas = 0
 
             for registro in registros:
 
                 ra = registro["RA"]
+                periodo = registro["PERIODO"]
+                arquivo = registro["ARQUIVO"]
+                linha_excel = registro["LINHA_EXCEL"]
+
                 ofertas = registro["OFERTAS"]
 
                 novas_ofertas = {}
+
+                codigos_novos = []
+                codigos_duplicados = []
+
                 possui_oferta_nova = False
 
                 for coluna_sql, codigo in ofertas.items():
@@ -252,42 +297,58 @@ class Controller_Planilha:
 
                     total_ofertas += 1
 
-                    chave = (ra, codigo)
+                    # CHAVE DE DUPLICIDADE
+                    chave = (ra, codigo, periodo)
 
-                    if chave in ofertas_existentes:
+                    if chave in ofertas_encontradas:
 
                         novas_ofertas[coluna_sql] = None
 
-                        ofertas_duplicadas += 1
+                        origem = ofertas_encontradas[chave]["ORIGEM"]
 
-                        if len(exemplos_duplicidades) < 20:
+                        primeira = ofertas_encontradas[chave]
 
-                            exemplos_duplicidades.append(
-                                {
-                                    "RA": ra,
-                                    "OFERTA": codigo,
-                                    "COLUNA": coluna_sql,
-                                    "ARQUIVO": registro["NOME_PLANILHA"]
-                                }
-                            )
+                        codigos_duplicados.append(codigo)
+
+                        if origem == "SQL SERVER":
+                            duplicadas_sql += 1
+                        else:
+                            duplicadas_lote += 1
+
+                        relatorio_duplicidades.append({
+                            "RA": ra,
+                            "CODIGO_OFERTA": codigo,
+                            "PERIODO_LETIVO": periodo,
+                            "COLUNA": coluna_sql,
+                            "ARQUIVO_ATUAL": arquivo,
+                            "LINHA_ATUAL": linha_excel,
+                            "ORIGEM_DUPLICIDADE": origem,
+                            "PRIMEIRO_ARQUIVO": primeira["ARQUIVO"],
+                            "PRIMEIRA_LINHA": primeira["LINHA"]
+                        })
 
                     else:
 
                         novas_ofertas[coluna_sql] = codigo
 
-                        # Evita duplicidade também entre planilhas
-                        # e dentro do próprio lote.
-                        ofertas_existentes.add(chave)
+                        ofertas_encontradas[chave] = {
+                            "ORIGEM": "LOTE ATUAL",
+                            "ARQUIVO": arquivo,
+                            "LINHA": linha_excel
+                        }
 
+                        codigos_novos.append(codigo)
+
+                        total_ofertas_novas += 1
                         possui_oferta_nova = True
 
-                # Somente incluir registros que possuam
-                # pelo menos uma oferta nova.
+                # ==========================================
+                # 9. REGISTRAR OFERTAS NOVAS
+                # ==========================================
 
                 if possui_oferta_nova:
 
                     novos_registros.append((
-
                         ra,
                         novas_ofertas["SEGUNDA"],
                         novas_ofertas["TERCA"],
@@ -297,37 +358,77 @@ class Controller_Planilha:
                         novas_ofertas["PROJETO"],
                         novas_ofertas["ESTAGIO"],
                         novas_ofertas["EAD"],
-                        registro["NOME_PLANILHA"],
-                        registro["PERIODO"]
-
+                        arquivo,
+                        periodo
                     ))
 
-            # ==========================================
-            # 8. EXIBIR EXEMPLOS DE DUPLICIDADES
-            # ==========================================
-
-            if exemplos_duplicidades:
-
-                print("\nEXEMPLOS DE OFERTAS DUPLICADAS")
-                print("--------------------------------------")
-
-                for exemplo in exemplos_duplicidades:
-
-                    print(
-                        f"RA: {exemplo['RA']} | "
-                        f"Oferta: {exemplo['OFERTA']} | "
-                        f"Coluna: {exemplo['COLUNA']} | "
-                        f"Arquivo: {exemplo['ARQUIVO']}"
-                    )
-
-                if ofertas_duplicadas > 20:
-                    print(
-                        f"... e outras "
-                        f"{ofertas_duplicadas - 20} duplicidades."
-                    )
+                    relatorio_insercoes.append({
+                        "ARQUIVO": arquivo,
+                        "LINHA_EXCEL": linha_excel,
+                        "RA": ra,
+                        "PERIODO_LETIVO": periodo,
+                        "OFERTAS_NOVAS": ", ".join(
+                            map(str, codigos_novos)
+                        ),
+                        "OFERTAS_DUPLICADAS": ", ".join(
+                            map(str, codigos_duplicados)
+                        )
+                    })
 
             # ==========================================
-            # 9. INSERIR REGISTROS
+            # 10. GERAR RELATÓRIO EXCEL
+            # ==========================================
+
+            pasta_projeto = Path(__file__).resolve().parent
+
+            arquivo_relatorio = (
+                pasta_projeto /
+                f"Relatorio_Importacao_{periodo_atual}.xlsx"
+            )
+
+            df_insercoes = pd.DataFrame(relatorio_insercoes)
+
+            df_duplicidades = pd.DataFrame(relatorio_duplicidades)
+
+            df_resumo = pd.DataFrame([{
+                "PERIODO_LETIVO": periodo_atual,
+                "REGISTROS_RECEBIDOS": len(registros),
+                "OFERTAS_EXISTENTES_SQL": total_existentes_sql,
+                "OFERTAS_ANALISADAS": total_ofertas,
+                "OFERTAS_NOVAS": total_ofertas_novas,
+                "DUPLICIDADES_SQL": duplicadas_sql,
+                "DUPLICIDADES_LOTE": duplicadas_lote,
+                "REGISTROS_QUE_SERÃO_INSERIDOS": len(novos_registros)
+            }])
+
+            with pd.ExcelWriter(
+                arquivo_relatorio,
+                engine="openpyxl"
+            ) as writer:
+
+                df_resumo.to_excel(
+                    writer,
+                    sheet_name="RESUMO",
+                    index=False
+                )
+
+                df_insercoes.to_excel(
+                    writer,
+                    sheet_name="INSERCOES",
+                    index=False
+                )
+
+                df_duplicidades.to_excel(
+                    writer,
+                    sheet_name="DUPLICIDADES",
+                    index=False
+                )
+
+            print("\nRelatório Excel gerado:")
+            print(arquivo_relatorio)
+
+            # ==========================================
+            # 11. EXECUTAR INSERT
             # ==========================================
 
             if novos_registros and not simular:
@@ -356,16 +457,15 @@ class Controller_Planilha:
                 )
 
             # ==========================================
-            # 10. CONFIRMAR OU SIMULAR
+            # 12. COMMIT OU SIMULAÇÃO
             # ==========================================
 
             if simular:
 
-                # Desfaz qualquer transação aberta.
-                # Nenhum INSERT foi executado.
                 conexao.rollback()
 
-                print("\nMODO DE SIMULAÇÃO: nenhum dado foi gravado.")
+                print("\nMODO DE SIMULAÇÃO.")
+                print("Nenhum dado foi gravado.")
 
             else:
 
@@ -374,28 +474,40 @@ class Controller_Planilha:
                 print("\nTRANSAÇÃO SQL SERVER: COMMIT")
 
             # ==========================================
-            # 11. RELATÓRIO FINAL
+            # 13. RESUMO FINAL
             # ==========================================
 
             print("\n======================================")
             print("       RESUMO DA IMPORTAÇÃO")
             print("======================================")
 
+            print(f"Período letivo: {periodo_atual}")
             print(f"Registros recebidos: {len(registros)}")
+            print(f"Ofertas existentes no SQL: {total_existentes_sql}")
             print(f"Ofertas analisadas: {total_ofertas}")
-            print(f"Ofertas duplicadas: {ofertas_duplicadas}")
-            print(f"Registros que seriam inseridos: {len(novos_registros)}")
+            print(f"Ofertas novas: {total_ofertas_novas}")
+
+            print(f"Duplicidades no SQL Server: {duplicadas_sql}")
+            print(f"Duplicidades entre planilhas: {duplicadas_lote}")
+
+            print(
+                f"Total de ofertas duplicadas: "
+                f"{duplicadas_sql + duplicadas_lote}"
+            )
+
+            print(
+                f"Registros que seriam inseridos: "
+                f"{len(novos_registros)}"
+            )
 
             print("--------------------------------------")
 
             if simular:
-
                 print("MODO: SIMULAÇÃO")
                 print("INSERT executado: NÃO")
                 print("COMMIT executado: NÃO")
 
             else:
-
                 print("MODO: IMPORTAÇÃO")
                 print("INSERT executado: SIM")
                 print("COMMIT executado: SIM")
@@ -409,7 +521,7 @@ class Controller_Planilha:
             conexao.rollback()
 
             print("\nERRO DURANTE O PROCESSAMENTO")
-            print(f"Detalhes: {erro}")
+            print(erro)
             print("TRANSAÇÃO SQL SERVER: ROLLBACK")
 
             return False
