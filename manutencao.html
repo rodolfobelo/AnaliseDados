@@ -1,0 +1,339 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#083838">
+    <meta name="description" content="UniFametro Wyden - Estamos realizando melhorias em nossos sistemas. Em breve estaremos de volta!">
+
+    <title>Manutenção | UniFametro Wyden</title>
+
+    <style>
+        :root {
+            --verde: #083838;
+            --magenta: #880058;
+            --laranja: #F8A018;
+            --menta: #B8F8F0;
+            --branco: #FFFFFF;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            min-height: 100vh;
+            background: var(--verde);
+            color: var(--branco);
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+
+        /* CABEÇALHO */
+
+        header {
+            padding: 25px 7%;
+            display: flex;
+            align-items: center;
+            position: relative;
+            z-index: 2;
+        }
+
+        .logo {
+            width: 180px;
+            height: 40px;
+            object-fit: contain;
+        }
+
+        /* CONTEÚDO PRINCIPAL */
+
+        main {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 60px 8%;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* EFEITO DE FUNDO */
+
+        main::before {
+            content: "";
+            position: absolute;
+            width: 650px;
+            height: 650px;
+            right: -250px;
+            top: -150px;
+            background: var(--magenta);
+            filter: blur(130px);
+            opacity: 0.65;
+            border-radius: 50%;
+        }
+
+        main::after {
+            content: "";
+            position: absolute;
+            width: 400px;
+            height: 400px;
+            left: -200px;
+            bottom: -200px;
+            background: var(--laranja);
+            filter: blur(150px);
+            opacity: 0.12;
+            border-radius: 50%;
+        }
+
+        .content {
+            position: relative;
+            z-index: 1;
+            max-width: 850px;
+            width: 100%;
+            text-align: center;
+        }
+
+        /* IDENTIFICAÇÃO */
+
+        .status {
+            display: inline-block;
+            padding: 10px 20px;
+            border: 1px solid var(--menta);
+            border-radius: 30px;
+            color: var(--menta);
+            font-size: 12px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            margin-bottom: 35px;
+        }
+
+        /* ÍCONE */
+
+        .icon {
+            width: 110px;
+            height: 110px;
+            margin: 0 auto 35px;
+            border-radius: 50%;
+            background: rgba(184, 248, 240, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .icon svg {
+            width: 58px;
+            height: 58px;
+            stroke: var(--laranja);
+            fill: none;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        /* TÍTULO */
+
+        h1 {
+            font-size: clamp(34px, 5vw, 58px);
+            line-height: 1.15;
+            margin-bottom: 25px;
+            font-weight: 800;
+        }
+
+        h1 span {
+            color: var(--laranja);
+        }
+
+        /* TEXTO */
+
+        .description {
+            max-width: 670px;
+            margin: auto;
+            font-size: 18px;
+            line-height: 1.8;
+            color: #D5E8E5;
+        }
+
+        /* DETALHE */
+
+        .separator {
+            width: 65px;
+            height: 4px;
+            background: var(--laranja);
+            margin: 35px auto;
+            border-radius: 5px;
+        }
+
+        .info {
+            color: var(--menta);
+            font-size: 15px;
+            line-height: 1.8;
+        }
+
+        .info strong {
+            color: var(--branco);
+        }
+
+        /* RODAPÉ */
+
+        footer {
+            padding: 25px;
+            text-align: center;
+            font-size: 12px;
+            color: var(--menta);
+            border-top: 1px solid rgba(255, 255, 255, 0.12);
+            position: relative;
+            z-index: 2;
+        }
+
+        footer strong {
+            color: var(--laranja);
+        }
+
+        /* RESPONSIVIDADE */
+
+        @media (max-width: 600px) {
+
+            header {
+                justify-content: center;
+                padding: 25px 15px;
+            }
+
+            main {
+                padding: 40px 22px;
+            }
+
+            .logo {
+                width: 160px;
+                height: auto;
+            }
+
+            .status {
+                font-size: 10px;
+                letter-spacing: 1.5px;
+            }
+
+            .icon {
+                width: 90px;
+                height: 90px;
+            }
+
+            .icon svg {
+                width: 48px;
+                height: 48px;
+            }
+
+            h1 {
+                font-size: 36px;
+            }
+
+            .description {
+                font-size: 16px;
+            }
+
+            .info {
+                font-size: 14px;
+            }
+        }
+
+    </style>
+</head>
+
+<body>
+
+    <!-- CABEÇALHO -->
+
+    <header>
+
+        <img
+            src="https://cdn.portal.estacio.br/Uni_Fametro_Wyden_180_x_40px_739def031f.png"
+            alt="UniFametro Wyden"
+            class="logo"
+        >
+
+    </header>
+
+
+    <!-- CONTEÚDO -->
+
+    <main>
+
+        <section class="content">
+
+            <div class="status">
+                MANUTENÇÃO PROGRAMADA
+            </div>
+
+
+            <!-- ÍCONE DE MANUTENÇÃO -->
+
+            <div class="icon">
+
+                <svg viewBox="0 0 24 24">
+
+                    <path d="M14.7 6.3a5 5 0 0 0-6.6 6.6L3 18l3 3 5.1-5.1a5 5 0 0 0 6.6-6.6l-3.2 3.2-3-3z"/>
+
+                </svg>
+
+            </div>
+
+
+            <!-- MENSAGEM PRINCIPAL -->
+
+            <h1>
+                Estamos preparando algo
+                <span>melhor para você!</span>
+            </h1>
+
+
+            <p class="description">
+
+                Nosso ambiente está temporariamente indisponível
+                para uma atualização e melhorias em nossos sistemas.
+
+                <br><br>
+
+                Nossa equipe está trabalhando para que tudo
+                volte a funcionar normalmente o mais breve possível.
+
+            </p>
+
+
+            <div class="separator"></div>
+
+
+            <!-- MENSAGEM FINAL -->
+
+            <div class="info">
+
+                <strong>Agradecemos pela compreensão!</strong>
+
+                <br>
+
+                Em breve estaremos de volta.
+
+            </div>
+
+        </section>
+
+    </main>
+
+
+    <!-- RODAPÉ -->
+
+    <footer>
+
+        © 2026 <strong>UniFametro Wyden</strong>.
+        Todos os direitos reservados.
+
+    </footer>
+
+</body>
+
+</html>
